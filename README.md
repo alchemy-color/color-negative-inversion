@@ -31,31 +31,31 @@ Copy "Rec. 2020.icc" to:
 * For DSLR scans
   * White balance to a known dark neutral area of the photographed scene, a deep shadow for example. A dark photographed color will appear brighter in the negative, hence, look for a bright area in the negative. Don't use the burned film tip and transparent film base as these sit outside the usable dynamic range of the film.
   * Don't white balance JPEG or TIFF images.
-  * Load the “🜃 Adobe Standard to Linear” preset. This preset loads the Adobe Standard DNG profile and a curve that modifies the default tone curve of Adobe Standard to linear.
+  * Set the profile to Adobe Standard, then load the “🜃 Adobe Standard to Linear” preset. The preset only sets a curve that modifies the default tone curve of Adobe Standard to linear; it doesn't change the profile.
   * Set color noise reduction to 0 to preserve the natural film grain.
   * Open or export as TIFF 16 bit in REC. 2020 color space.
  
 * For DNG images originated from scanner software such as Vuescan.
   * You will probably see the DNG profile set to "Embedded".
   * Don't white balance the raw scan as the embedded DNG profile most likely is empty, thus resulting in inadequate color when setting large white balance swings such as the ones originating from the film base. Density balance will take care of this further down the line.
-  * Load the “🜃 Adobe Standard to Linear” preset. This preset won't the Adobe Standard DNG profile as it most likely isn't supported for Vuescan DNGs. Experiment wether or not the custom curve that transforms Adobe Standard to linear results in better inversions.
+  * Load the “🜃 Adobe Standard to Linear” preset. Keep the embedded profile, as Adobe Standard most likely isn't supported for Vuescan DNGs. Experiment with whether or not the custom curve that transforms Adobe Standard to linear results in better inversions.
 
 ### NOTES
-* A fundamental initial step in this whole process is preserving the linearity of the negative reproduction of the negative. The curve loaded by the provided preset preset draws the reverse shape of the tone curve of the Adobe Standard DNG profile.
+* A fundamental initial step in this whole process is preserving the linearity of the reproduction of the negative. The curve loaded by the provided preset draws the reverse shape of the tone curve of the Adobe Standard DNG profile.
 * Adobe Standard as a base DNG profile is used in this method for the sake of compatibility as the vast majority of digital cameras are supported.
 
 ## 3. Reversing the negative
-*	Run the “🜃 1. Convert to 32-bit” action. This will convert the image to 32-bit and the color space to REC.2020 if it hasn’t already been converted.
+*	Run the “🜃 1. Convert to REC.2020 32 bit” action. This will convert the image to 32-bit and the color space to REC.2020 if it hasn’t already been converted.
 * Use the eyedropper tool to select background and foreground colors. Whenever possible, choose neutral areas within the photographed scene. A color checker image illuminated under a known light source is highly beneficial at this step, as it ensures accurate and consistent color balance for other photos in the roll. Minor white point variations can be adjusted in another layer.
 * Pick dark neutral: ALT+click on a neutral, bright part of the negative.
 * Pick bright neutral: Click on a neutral, dark part of the negative.
-* Run the "🜃 2. Load density balance script" action. This action prompt you to load the `density balance.js` script. File>Scripts>Browse>`density balance.js`. You can add an extra step that records the loading of the script from your local storage.
+* Run the "🜃 2. Run density balance script" action. This action prompts you to load the `density balance.js` script. File>Scripts>Browse>`density balance.js`. You can add an extra step that records the loading of the script from your local storage.
 * It's worth experimenting with different neutral points, especially from other photographs in the same roll. Load other images as a background layer and repeat these steps if you encounter dramatic shifts in white balance. Create a contact sheet to experiment with more than one photograph at once.
 * At this point you will have two options to reverse the negative.
 
 
 ### Inversion method #1 - Editing in Lightroom
-  * Run the "🜃 3.1. Negative inversion in PS, edit in Lr" action.
+  * Run the "🜃 3.2. Negative inversion in PS, edit in Lr" action.
 
 1. A flat image can also be saved for further editing in Lightroom. Deactivate every layer above "Linear (negative) > Linear (positive)", save the image. Keep the "Negative Reversal" group active as it contains a necessary LUT.
 2. Open the image in Lightroom and edit to taste.
@@ -64,7 +64,7 @@ Copy "Rec. 2020.icc" to:
 
 
 ### Inversion method #2 - Inverting and developing in Photoshop
-  * Run the "🜃 3.2. Negative inversion + edit in PS" action.
+  * Run the "🜃 3.1. Negative inversion + edit in PS" action.
 
 1. Adjust the exposure and gamma sliders on the “Exposure/Contrast” layer to extract the full dynamic range of the negative. For very contrasted or dense negatives, start by moving the gamma correction slider to the left to reduce contrast, then lower the exposure. You can preserve some faded blacks at this point. The black point can be restored with the Levels layer upstream.
 2. Over and under-exposed parts of the negative fall outside its useful dynamic range. While it may be tempting to recover every bit of information, it is often better to clip these areas to pure black or white. Photoshop doesn't have a histogram in 32 bit mode.
@@ -100,22 +100,22 @@ paper_a_100% white_fogged blacks.cube  |White levels hit 100% and black levels a
 paper_a_100% black and white.cube      |White levels hit 100% and black levels hit 0%
 
 ## 4. EXPORTING FOR WEB
-* For web publishing, run the "🜃 4. Convert for web delivery" action. This will flatten the image, convert th bit depth to 8 bit and the color space to sRGB.
+* For web publishing, run the "🜃 4. Convert for web delivery" action. This will flatten the image, convert the bit depth to 8 bit and the color space to sRGB.
 
 ## 5. Creating an XMP profile
 Creating the negative conversion XMP profile to be applied to TIFF and RAW files.
 
 * Reverse the negative in Photoshop to taste.
 * Run the “🜃 5. Create negative reversal LUT REC.2020” action.
-* You will be prompted to open the file "Negative Reversal LUT.png". You can add an extra step that records the loading of the HALD file from your local storage.
-* Then you will be prompted to save the file with the embedded LUT. Do not overwrite the original "Negative Reversal LUT.png" file.
+* You will be prompted to open the empty HALD file "Neutral_64.png" from the "3. extraction" folder. You can add an extra step that records the loading of the HALD file from your local storage.
+* Then you will be prompted to save the file with the embedded LUT as "Negative Reversal LUT.png". Do not overwrite the original "Neutral_64.png" file.
 * Convert the resulting PNG file into a .cube 3D LUT in https://sirserch.github.io/lut-creator-js/.
 * Open the negative tiff in the camera raw dialogue. Switch off HDR if selected by default.
-  * ALT/OPTION click Create new preset.
+  * ALT/OPTION click the Create new preset button. This opens the Create Profile dialog.
   * Select the recently created LUT cube "lutCreatorJs.cube", space Rec. 2020, Min:100%; Amount:100%; Max:100%.
-  * Save preset.
-* This preset can be loaded on top of any TIFF file of the same scene/roll.
-* To apply this preset to RAW files of the same scene/roll.
+  * Click OK to save the profile.
+* This profile can be loaded on top of any TIFF file of the same scene/roll.
+* To apply this profile to RAW files of the same scene/roll.
   * Make sure the raw file is developed with the same settings as the file used to extract the LUT.
   * Load the 🜃 Adobe Standard to Linear preset.
   * Load the recently created profile with the negative reversal LUT.
