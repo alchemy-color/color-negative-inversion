@@ -3,7 +3,7 @@
 # by Aaron Buchler, 2023
 # 
 
-# https: //github.com/abpy/color-neg-resources
+# https://github.com/abpy/color-neg-resources
 
 LUT_1D_SIZE 1024
 DOMAIN_MIN 0 0 0

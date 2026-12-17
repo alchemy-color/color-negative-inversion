@@ -11,6 +11,47 @@ more at www.alchemycolor.com
 
 contact: info@alchemycolor.com
 
+## Quick start
+1. Install the Camera Raw preset and, if needed, the Rec. 2020 profile ([Prerequisites](#1-prerequisites)).
+2. In Camera Raw, white balance the raw scan, apply the “🜃 Adobe Standard to Linear” preset and open it in Photoshop as a 16-bit Rec. 2020 TIFF ([Preparing the negative](#2-preparing-the-negative-in-adobe-camera-raw)).
+3. Load the “🜃 Color Negative Inversion” actions, run action 1, pick two neutrals with the eyedropper and run action 2 ([Reversing the negative](#3-reversing-the-negative)).
+4. Run action 3.1 to finish in Photoshop, or 3.2 to finish in Lightroom.
+5. Optionally, run action 5 to turn your edit into a Camera Raw profile you can reuse across the roll ([Creating an XMP profile](#5-creating-an-xmp-profile)).
+
+## What's in this repo
+
+### 1. pre-requisites
+file|what it is
+-|-
+🜃 Adobe Standard to Linear.xmp|Camera Raw preset. Sets a tone curve that undoes the default contrast curve of the Adobe Standard profile, so the scan stays linear. Install it as described below.
+Rec. 2020.icc|Rec. 2020 colour profile, for systems that don't already have one.
+🜃 Adobe Standard to Linear.cube|33-point 3D LUT with a similar linearising curve, made with lutCreator.js. The actions and templates don't use it.
+
+### 2. inverting the negative
+file|what it is
+-|-
+photoshop actions/🜃 Color Negative Inversion.atn|The Photoshop action set that runs the whole workflow (actions 1 to 5). Load it from the Actions panel menu.
+density balance script/density balance.js|Photoshop script run by action 2. Reads the two neutrals you picked as foreground and background colours and adds a “Density Balance” group that lines up the red and blue channels with green. Warns you instead of failing if the picks can't be used.
+negative reversal template/1. Negative inversion and edit in PS_REC.2020.tif|Layered template opened by action 3.1. Holds the inversion layers plus the editing layers (Exposure/Contrast, Print Paper Contrast, Levels, White Balance and others).
+negative reversal template/2. Negative inversion in PS_edit in Lr_REC.2020.tif|Layered template opened by action 3.2. Holds only the inversion layers, for finishing in Lightroom.
+inversion luts/density.cube|1D LUT, linear to density (log10 of 1/x). Embedded in the templates' “Linear (negative) > Density” layer.
+inversion luts/inverse_01.cube|1D LUT, reciprocal that turns the linear negative into a linear positive. Embedded in the templates' “Linear (negative) > Linear (positive)” layers.
+inversion luts/inv_density.cube|1D LUT, density back to linear (10^-x) over a 0–4 density range. Not used by the templates; kept for building your own layer stack.
+inversion luts/10^x.01_4.cube|1D LUT, 10^x scaled to an output of 0.01–100 over a 0–4 input range. Not used by the templates; kept for building your own layer stack.
+print paper LUTs/1–4. paper_a_*.cube|1D LUTs based on the Kodak Endura paper curve, for the “Print Paper Contrast” layer. Each one treats blacks and whites differently; see [Paper contrast LUTs](#paper-contrast-luts).
+colorchecker reference color values/ColorChecker Classic_Lab.tif|Reference Lab values of the 24-patch ColorChecker Classic, for checking colour against a chart shot on the same roll.
+colorchecker reference color values/ColorChecker SG_Lab.tif|Reference Lab values of the 140-patch ColorChecker SG.
+
+The LUTs inside the templates are embedded, so you only need the separate .cube files to swap a LUT or build your own setup.
+
+### 3. extraction
+file|what it is
+-|-
+Neutral_64.png|Empty (identity) 512 × 512 HALD image. Action 5 applies your edit to it so the edit can be saved as a LUT.
+HALD to cube converter.html|Offline page that converts the edited HALD PNG into a .cube 3D LUT. Open it in any browser; nothing is uploaded.
+Create .XMP profile.png|Screenshot of Camera Raw's Create Profile dialog with the settings to use.
+lutCreator.js - Create Luts.webloc|Link to the lutCreator.js website, an online alternative to the converter page.
+
 ## 1. Prerequisites
 
 ### Installing presets and profiles
@@ -50,20 +91,14 @@ Copy "Rec. 2020.icc" to:
 * Pick dark neutral: ALT+click on a neutral, bright part of the negative.
 * Pick bright neutral: Click on a neutral, dark part of the negative.
 * Run the "🜃 2. Run density balance script" action. This action prompts you to load the `density balance.js` script. File>Scripts>Browse>`density balance.js`. You can add an extra step that records the loading of the script from your local storage.
+  * The script runs as a single history step, so one Undo removes it. Running it again replaces the previous “Density Balance” group.
+  * If a pick can't be used (a channel at 0, two neutrals with almost the same brightness, or neutrals that disagree between channels), the script explains why and changes nothing. Pick again and rerun it.
+  * Tip: to avoid browsing for the script each time, copy `density balance.js` into Photoshop's `Presets/Scripts` folder and restart Photoshop. It then appears under File > Scripts, and an action step that records that menu item works on any computer.
 * It's worth experimenting with different neutral points, especially from other photographs in the same roll. Load other images as a background layer and repeat these steps if you encounter dramatic shifts in white balance. Create a contact sheet to experiment with more than one photograph at once.
 * At this point you will have two options to reverse the negative.
 
 
-### Inversion method #1 - Editing in Lightroom
-  * Run the "🜃 3.2. Negative inversion in PS, edit in Lr" action.
-
-1. A flat image can also be saved for further editing in Lightroom. Deactivate every layer above "Linear (negative) > Linear (positive)", save the image. Keep the "Negative Reversal" group active as it contains a necessary LUT.
-2. Open the image in Lightroom and edit to taste.
-3. This method allows for the usage of every Lightroom tool instead of Photoshop layers.
-4. Note that white balance editing in Lightroom won't be near as efficient as the 32 bit edits in Photoshop.
-
-
-### Inversion method #2 - Inverting and developing in Photoshop
+### Inversion method #1 - Inverting and developing in Photoshop
   * Run the "🜃 3.1. Negative inversion + edit in PS" action.
 
 1. Adjust the exposure and gamma sliders on the “Exposure/Contrast” layer to extract the full dynamic range of the negative. For very contrasted or dense negatives, start by moving the gamma correction slider to the left to reduce contrast, then lower the exposure. You can preserve some faded blacks at this point. The black point can be restored with the Levels layer upstream.
@@ -72,6 +107,15 @@ Copy "Rec. 2020.icc" to:
 4. Set the black and white points on the “Levels” layer. The layer opacity is set to 25% by default to provide a broader operational range.
 5. Adjust white balance on the “White Balance” layer using the gray point sampling tool. The layer opacity is set to 50% by default, but you can increase it for a stronger effect.
 6. Adjust any other layers as needed.
+
+
+### Inversion method #2 - Editing in Lightroom
+  * Run the "🜃 3.2. Negative inversion in PS, edit in Lr" action.
+
+1. A flat image can also be saved for further editing in Lightroom. Deactivate every layer above "Linear (negative) > Linear (positive)", save the image. Keep the "Negative Reversal" group active as it contains a necessary LUT.
+2. Open the image in Lightroom and edit to taste.
+3. This method allows for the usage of every Lightroom tool instead of Photoshop layers.
+4. Note that white balance editing in Lightroom won't be near as efficient as the 32 bit edits in Photoshop.
 
 
 ### NOTES
@@ -94,10 +138,10 @@ Copy "Rec. 2020.icc" to:
 ## Paper contrast LUTs
 file|function
 -|-
-paper_a_fogged black and white.cube    |Black levels are raised and white levels are lowered
-paper_a_0% black_fogged white.cube     |Black levels hit 0% and white levels are lowered
-paper_a_100% white_fogged blacks.cube  |White levels hit 100% and black levels are raised
-paper_a_100% black and white.cube      |White levels hit 100% and black levels hit 0%
+1. paper_a_fogged black and white.cube    |Black levels are raised and white levels are lowered
+2. paper_a_0% black_fogged white.cube     |Black levels hit 0% and white levels are lowered
+3. paper_a_100% white_fogged blacks.cube  |White levels hit 100% and black levels are raised
+4. paper_a_100% black and white.cube      |White levels hit 100% and black levels hit 0% (the template's default)
 
 ## 4. EXPORTING FOR WEB
 * For web publishing, run the "🜃 4. Convert for web delivery" action. This will flatten the image, convert the bit depth to 8 bit and the color space to sRGB.
@@ -109,10 +153,11 @@ Creating the negative conversion XMP profile to be applied to TIFF and RAW files
 * Run the “🜃 5. Create negative reversal LUT REC.2020” action.
 * You will be prompted to open the empty HALD file "Neutral_64.png" from the "3. extraction" folder. You can add an extra step that records the loading of the HALD file from your local storage.
 * Then you will be prompted to save the file with the embedded LUT as "Negative Reversal LUT.png". Do not overwrite the original "Neutral_64.png" file.
-* Convert the resulting PNG file into a .cube 3D LUT in https://sirserch.github.io/lut-creator-js/.
+  * If this Save step fails with a "file or folder not found" error, the action is still pointing at the folder it was recorded in. In the Actions panel, turn on the dialog toggle (the box left of the step) for the Save step in action 5, so it asks where to save.
+* Convert the resulting PNG file into a .cube 3D LUT: open "HALD to cube converter.html" from the "3. extraction" folder in a browser, drop the PNG on it and click Save .cube. It works offline and keeps 16-bit precision. The online tool https://sirserch.github.io/lut-creator-js/ also works.
 * Open the negative tiff in the camera raw dialogue. Switch off HDR if selected by default.
   * ALT/OPTION click the Create new preset button. This opens the Create Profile dialog.
-  * Select the recently created LUT cube "lutCreatorJs.cube", space Rec. 2020, Min:100%; Amount:100%; Max:100%.
+  * Select the .cube file you just saved ("lutCreatorJs.cube" if you used the online tool), space Rec. 2020, Min:100%; Amount:100%; Max:100%.
   * Click OK to save the profile.
 * This profile can be loaded on top of any TIFF file of the same scene/roll.
 * To apply this profile to RAW files of the same scene/roll.
@@ -127,6 +172,12 @@ Creating the negative conversion XMP profile to be applied to TIFF and RAW files
 ### NOTES
 *  The default working RGB color space in Photoshop is sRGB. Color may be slightly altered as the conversion from 32 to 16 bit at certain steps of the process defaults the color space to sRGB, regardless of the original color space of the image. It's recommended that you change the working RGB to REC.2020 in color settings for an accurate LUT extraction.
 * When applying the neg>pos profile in raw images, note that every develop panel adjustment happens before the neg>pos LUT. You will see irreconcilable color distortion if changes are made on the develop panel. Contrast and brightness adjustments can be made with curves, inside a Luminance Range mask that covers the whole luminance range. These curves will affect the image after the neg>pos conversion.
+
+## Credits and licence
+
+This repository is released under the [MIT licence](LICENSE).
+
+The density balance maths, the inversion LUTs and the print paper LUTs come from Aaron Buchler's [color-neg-resources](https://github.com/abpy/color-neg-resources), Copyright (c) 2023 Aaron Buchler, also released under the MIT licence. “🜃 Adobe Standard to Linear.cube” was generated with SirSerch's [lutCreator.js](https://github.com/SirSerch/LutCreatorJs).
 
 ## Support
 
