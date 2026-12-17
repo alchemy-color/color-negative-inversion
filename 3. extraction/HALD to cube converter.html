@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HALD to .cube converter</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --accent: #0a66c2; --bg: #fff; --panel: #f5f5f7; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --accent: #4ea1ff; --bg: #1c1c1e; --panel: #2c2c2e; } }
+  body { font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); max-width: 640px; margin: 48px auto; padding: 0 20px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p { margin: 0 0 16px; color: var(--muted); }
+  #drop { border: 2px dashed var(--line); border-radius: 10px; padding: 36px 20px; text-align: center; cursor: pointer; background: var(--panel); }
+  #drop.over { border-color: var(--accent); }
+  #drop strong { color: var(--fg); }
+  .row { display: flex; gap: 12px; align-items: center; margin: 16px 0; flex-wrap: wrap; }
+  label { color: var(--muted); }
+  select, input[type=text] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+  input[type=text] { flex: 1; min-width: 180px; }
+  button { font: inherit; padding: 8px 16px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  #status { min-height: 1.5em; color: var(--fg); }
+  #status.error { color: #d70015; }
+  code { font: 13px ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<h1>HALD to .cube converter</h1>
+<p>Turns the “Negative Reversal LUT.png” saved by the “🜃 5. Create negative reversal LUT REC.2020” action into a 3D LUT for Camera Raw's Create Profile dialog. Everything runs in this page; nothing is uploaded. Works offline.</p>
+
+<div id="drop" tabindex="0"><strong>Drop the HALD PNG here</strong><br>or click to choose a file</div>
+<input id="file" type="file" accept="image/png" hidden>
+
+<div class="row">
+  <label for="size">LUT size</label>
+  <select id="size">
+    <option value="native">Same as the HALD (64 for Neutral_64.png)</option>
+    <option value="33">33</option>
+  </select>
+</div>
+<div class="row">
+  <label for="name">File name</label>
+  <input id="name" type="text" value="Negative Reversal LUT.cube">
+  <button id="save" disabled>Save .cube</button>
+</div>
+<div id="status">No file loaded.</div>
+<p style="margin-top:24px">Reads 8-bit and 16-bit PNGs at full precision, without colour management. The image must be a square HALD, such as a 512 × 512 image made from <code>Neutral_64.png</code>.</p>
+
+<script>
+"use strict";
+
+// ---- PNG decoding (non-interlaced RGB / RGBA, 8 or 16 bit) ----
+
+async function inflate(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+// Returns { width, height, data } where data is a Float32Array of RGB values in 0..1.
+async function decodePNG(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (let i = 0; i < 8; i++) {
+    if (bytes[i] !== signature[i]) throw new Error("This isn't a PNG file.");
+  }
+
+  let pos = 8, width, height, bitDepth, colorType, interlace;
+  const idat = [];
+  while (pos < bytes.length) {
+    const length = view.getUint32(pos);
+    const type = String.fromCharCode(...bytes.subarray(pos + 4, pos + 8));
+    const data = bytes.subarray(pos + 8, pos + 8 + length);
+    if (type === "IHDR") {
+      width = view.getUint32(pos + 8);
+      height = view.getUint32(pos + 12);
+      bitDepth = bytes[pos + 16];
+      colorType = bytes[pos + 17];
+      interlace = bytes[pos + 20];
+    } else if (type === "IDAT") {
+      idat.push(data);
+    } else if (type === "IEND") {
+      break;
+    }
+    pos += 12 + length;
+  }
+
+  if (colorType !== 2 && colorType !== 6) throw new Error("The PNG must be RGB or RGBA, not greyscale or indexed colour.");
+  if (bitDepth !== 8 && bitDepth !== 16) throw new Error("The PNG must be 8 or 16 bit.");
+  if (interlace !== 0) throw new Error("Interlaced PNGs aren't supported. Save it again without interlacing.");
+
+  const raw = await inflate(new Blob(idat));
+  const channels = colorType === 6 ? 4 : 3;
+  const bpp = channels * bitDepth / 8;
+  const stride = width * bpp;
+  if (raw.length < height * (stride + 1)) throw new Error("The PNG data is truncated.");
+
+  let prev = new Uint8Array(stride);
+  const line = new Uint8Array(stride);
+  const out = new Float32Array(width * height * 3);
+  const max = bitDepth === 16 ? 65535 : 255;
+
+  for (let y = 0; y < height; y++) {
+    const start = y * (stride + 1);
+    const filter = raw[start];
+    for (let i = 0; i < stride; i++) {
+      const x = raw[start + 1 + i];
+      const a = i >= bpp ? line[i - bpp] : 0;
+      const b = prev[i];
+      const c = i >= bpp ? prev[i - bpp] : 0;
+      let v;
+      switch (filter) {
+        case 0: v = x; break;
+        case 1: v = x + a; break;
+        case 2: v = x + b; break;
+        case 3: v = x + ((a + b) >> 1); break;
+        case 4: {
+          const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+          v = x + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+          break;
+        }
+        default: throw new Error("The PNG uses an unknown filter type.");
+      }
+      line[i] = v & 255;
+    }
+    for (let px = 0; px < width; px++) {
+      for (let ch = 0; ch < 3; ch++) {
+        const o = px * bpp + ch * (bitDepth / 8);
+        const value = bitDepth === 16 ? (line[o] << 8) | line[o + 1] : line[o];
+        out[(y * width + px) * 3 + ch] = value / max;
+      }
+    }
+    prev = line.slice();
+  }
+  return { width, height, data: out };
+}
+
+// ---- HALD to LUT ----
+
+// Returns { size, table } where table is a Float32Array of RGB triples,
+// red changing fastest, as in a .cube file.
+function haldToLut(image) {
+  const { width, height, data } = image;
+  const level = Math.round(Math.cbrt(width));
+  if (width !== height || level * level * level !== width) {
+    throw new Error("The image is " + width + " × " + height + ". A HALD image is square, with a side that is a cube number (for example 512 × 512).");
+  }
+  const size = level * level;
+  const table = new Float32Array(size * size * size * 3);
+  for (let i = 0; i < size * size * size; i++) {
+    table[i * 3] = data[i * 3];
+    table[i * 3 + 1] = data[i * 3 + 1];
+    table[i * 3 + 2] = data[i * 3 + 2];
+  }
+  return { size, table };
+}
+
+// Resample a LUT to a new grid size with trilinear interpolation.
+function resampleLut(lut, newSize) {
+  const { size, table } = lut;
+  if (newSize === size) return lut;
+  const out = new Float32Array(newSize * newSize * newSize * 3);
+  const at = (r, g, b, ch) => table[((b * size + g) * size + r) * 3 + ch];
+  const scale = (size - 1) / (newSize - 1);
+  let o = 0;
+  for (let b = 0; b < newSize; b++) {
+    for (let g = 0; g < newSize; g++) {
+      for (let r = 0; r < newSize; r++) {
+        const fr = r * scale, fg = g * scale, fb = b * scale;
+        const r0 = Math.min(Math.floor(fr), size - 2), g0 = Math.min(Math.floor(fg), size - 2), b0 = Math.min(Math.floor(fb), size - 2);
+        const dr = fr - r0, dg = fg - g0, db = fb - b0;
+        for (let ch = 0; ch < 3; ch++) {
+          const c00 = at(r0, g0, b0, ch) * (1 - dr) + at(r0 + 1, g0, b0, ch) * dr;
+          const c10 = at(r0, g0 + 1, b0, ch) * (1 - dr) + at(r0 + 1, g0 + 1, b0, ch) * dr;
+          const c01 = at(r0, g0, b0 + 1, ch) * (1 - dr) + at(r0 + 1, g0, b0 + 1, ch) * dr;
+          const c11 = at(r0, g0 + 1, b0 + 1, ch) * (1 - dr) + at(r0 + 1, g0 + 1, b0 + 1, ch) * dr;
+          const c0 = c00 * (1 - dg) + c10 * dg;
+          const c1 = c01 * (1 - dg) + c11 * dg;
+          out[o++] = c0 * (1 - db) + c1 * db;
+        }
+      }
+    }
+  }
+  return { size: newSize, table: out };
+}
+
+function lutToCube(lut, title) {
+  const lines = [
+    "TITLE \"" + title.replace(/"/g, "'") + "\"",
+    "# Made with the HALD to .cube converter",
+    "# https://github.com/alchemy-color/color-negative-inversion",
+    "LUT_3D_SIZE " + lut.size,
+    "DOMAIN_MIN 0.0 0.0 0.0",
+    "DOMAIN_MAX 1.0 1.0 1.0"
+  ];
+  const t = lut.table;
+  for (let i = 0; i < t.length; i += 3) {
+    lines.push(t[i].toFixed(6) + " " + t[i + 1].toFixed(6) + " " + t[i + 2].toFixed(6));
+  }
+  return lines.join("\n") + "\n";
+}
+
+// ---- Page ----
+
+if (typeof document !== "undefined") {
+  const drop = document.getElementById("drop");
+  const fileInput = document.getElementById("file");
+  const sizeSelect = document.getElementById("size");
+  const nameInput = document.getElementById("name");
+  const saveButton = document.getElementById("save");
+  const status = document.getElementById("status");
+  let lut = null;
+
+  function setStatus(text, isError) {
+    status.textContent = text;
+    status.className = isError ? "error" : "";
+  }
+
+  async function load(file) {
+    lut = null;
+    saveButton.disabled = true;
+    try {
+      setStatus("Reading " + file.name + "…");
+      const image = await decodePNG(await file.arrayBuffer());
+      lut = haldToLut(image);
+      sizeSelect.options[0].textContent = "Same as the HALD (" + lut.size + ")";
+      nameInput.value = file.name.replace(/\.png$/i, "") + ".cube";
+      saveButton.disabled = false;
+      setStatus("Loaded " + file.name + ": " + image.width + " × " + image.height + " HALD, " + lut.size + "-point LUT.");
+    } catch (e) {
+      setStatus(e.message, true);
+    }
+  }
+
+  drop.addEventListener("click", () => fileInput.click());
+  drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+  fileInput.addEventListener("change", () => { if (fileInput.files[0]) load(fileInput.files[0]); });
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", e => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]);
+  });
+
+  saveButton.addEventListener("click", () => {
+    if (!lut) return;
+    const size = sizeSelect.value === "native" ? lut.size : Number(sizeSelect.value);
+    let name = nameInput.value.trim() || "Negative Reversal LUT.cube";
+    if (!/\.cube$/i.test(name)) name += ".cube";
+    const text = lutToCube(resampleLut(lut, size), name.replace(/\.cube$/i, ""));
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus("Saved " + name + " (" + size + "-point LUT).");
+  });
+}
+</script>
+</body>
+</html>
